@@ -6,6 +6,7 @@ from pathlib import Path
 
 MEMORY_SIZE = 4096
 COMMAND_SIZE = 5
+PROGRAM_BASE = 2048
 WORD_MASK = 0xFFFFFFFF
 OPCODE_LOAD = 57
 OPCODE_READ = 49
@@ -19,10 +20,11 @@ class UVM:
     def __init__(self, memory_size: int = MEMORY_SIZE) -> None:
         """Create unified memory and initialize the program counter."""
         self.memory = [0] * memory_size
+        self.program_start = PROGRAM_BASE
         self.program_size = 0
 
     def load_binary(self, binary_path: str) -> None:
-        """Load five-byte instructions into the beginning of shared memory."""
+        """Load five-byte instructions into the code area of shared memory."""
         data = Path(binary_path).read_bytes()
         if len(data) % COMMAND_SIZE:
             raise ValueError("Binary size must be divisible by five")
@@ -30,9 +32,10 @@ class UVM:
             int.from_bytes(data[offset:offset + COMMAND_SIZE], "little")
             for offset in range(0, len(data), COMMAND_SIZE)
         ]
-        if len(words) > len(self.memory):
+        end = self.program_start + len(words)
+        if end > len(self.memory):
             raise ValueError("Program does not fit in virtual memory")
-        self.memory[:len(words)] = words
+        self.memory[self.program_start:end] = words
         self.program_size = len(words)
 
     @staticmethod
@@ -65,8 +68,9 @@ class UVM:
 
     def execute(self) -> None:
         """Run instructions stored in the shared memory array."""
-        pc = 0
-        while pc < self.program_size:
+        pc = self.program_start
+        end = pc + self.program_size
+        while pc < end:
             instruction = self.decode(self.memory[pc])
             operation = instruction["A"]
             if operation == OPCODE_LOAD:
