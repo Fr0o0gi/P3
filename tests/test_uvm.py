@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.assembler import encode, parse_csv
-from src.interpreter import UVM, WORD_MASK
+from src.interpreter import PROGRAM_BASE, UVM, WORD_MASK
 
 
 class AssemblerTests(unittest.TestCase):
@@ -30,41 +30,43 @@ class AssemblerTests(unittest.TestCase):
 
 
 class InterpreterTests(unittest.TestCase):
-    """Check unified memory and command execution."""
+    """Check shared memory and execution of every instruction."""
+
+    def run_program(self, instructions):
+        binary = b"".join(encode(item) for item in instructions)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "program.bin"
+            path.write_bytes(binary)
+            machine = UVM()
+            machine.load_binary(str(path))
+        machine.execute()
+        return machine
 
     def test_load_read_write_and_not(self):
-        machine = UVM()
-        machine.memory[100] = 123
-        machine.memory[5] = 100
-        program = [
-            {"op": "LOAD", "B": 1, "C": 42},
-            {"op": "READ", "B": 2, "C": 0, "D": 5},
+        instructions = [
+            {"op": "LOAD", "B": 0, "C": 100},
+            {"op": "LOAD", "B": 1, "C": 123},
+            {"op": "WRITE", "B": 0, "C": 0, "D": 1},
+            {"op": "READ", "B": 2, "C": 0, "D": 0},
             {"op": "NOT", "B": 3, "C": 2},
-            {"op": "WRITE", "B": 10, "C": 5, "D": 3},
+            {"op": "WRITE", "B": 10, "C": 0, "D": 3},
         ]
-        binary = b"".join(encode(item) for item in program)
-        with tempfile.TemporaryDirectory() as directory:
-            binary_path = Path(directory) / "program.bin"
-            binary_path.write_bytes(binary)
-            machine.load_binary(str(binary_path))
-        machine.execute()
-        self.assertEqual(machine.memory[1], 42)
+        machine = self.run_program(instructions)
+        self.assertEqual(machine.memory[100], 123)
         self.assertEqual(machine.memory[2], 123)
         self.assertEqual(machine.memory[3], (~123) & WORD_MASK)
         self.assertEqual(machine.memory[110], (~123) & WORD_MASK)
+        self.assertNotEqual(machine.memory[PROGRAM_BASE], 0)
 
     def test_variant_23_vector_result_in_new_vector(self):
-        values = [1, 2, 3, 4, 5, 6, 7]
-        machine = UVM()
-        machine.memory[100:107] = values
-        machine.memory[200:207] = [
-            (~value) & WORD_MASK for value in values
-        ]
+        instructions = parse_csv("examples/variant23_task.csv")
+        machine = self.run_program(instructions)
+        values = list(range(174, 181))
+        self.assertEqual(machine.memory[100:107], values)
         self.assertEqual(
             machine.memory[200:207],
             [(~value) & WORD_MASK for value in values],
         )
-        self.assertEqual(machine.memory[100:107], values)
 
 
 if __name__ == "__main__":
